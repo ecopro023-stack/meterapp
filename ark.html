@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>検針アプリ（物件別・試作）｜えこぷろ</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --blue: #185FA5; --blue-light: #E6F1FB; --blue-mid: #378ADD; --blue-text: #0C447C;
+  --green: #3B6D11; --green-light: #EAF3DE; --green-text: #27500A;
+  --amber: #92400E; --amber-light: #FEF3C7;
+  --gray-bg: #F7F6F3; --gray-border: rgba(0,0,0,0.12); --gray-border2: rgba(0,0,0,0.2);
+  --text-primary: #1a1a1a; --text-secondary: #666; --text-tertiary: #999;
+  --white: #fff; --radius-md: 8px; --radius-lg: 12px;
+}
+body { font-family: 'Hiragino Kaku Gothic ProN','Noto Sans JP',sans-serif; background: #f0f0ee; min-height: 100vh; color: var(--text-primary); }
+header { background: var(--blue); color: #fff; padding: 14px 16px; display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 100; box-shadow: 0 1px 4px rgba(0,0,0,0.2); }
+header h1 { font-size: 16px; font-weight: 600; }
+header span { font-size: 11px; opacity: 0.75; }
+.settings-btn { background: none; border: none; color: rgba(255,255,255,0.8); cursor: pointer; font-size: 20px; margin-left: auto; padding: 4px; }
+#app { max-width: 480px; margin: 0 auto; padding: 16px; }
+.card { background: var(--white); border: 0.5px solid var(--gray-border); border-radius: var(--radius-lg); padding: 16px; margin-bottom: 12px; }
+.card h2 { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
+.section { display: none; }
+.section.active { display: block; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px; border-radius: var(--radius-md); border: 1px solid var(--gray-border2); background: var(--white); color: var(--text-primary); font-size: 14px; font-weight: 500; cursor: pointer; font-family: inherit; width: 100%; }
+.btn:active { transform: scale(0.98); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-primary { background: var(--blue); color: #fff; border-color: transparent; font-size: 15px; padding: 12px 16px; }
+.btn-secondary { background: var(--gray-bg); color: var(--text-secondary); }
+.two-col { display: flex; gap: 10px; }
+.two-col > * { flex: 1; }
+.field-group { margin-bottom: 12px; }
+.field-label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; font-weight: 500; }
+input[type="text"], input[type="date"], input[type="password"], textarea { width: 100%; padding: 9px 11px; border: 1px solid var(--gray-border2); border-radius: var(--radius-md); font-size: 14px; background: var(--white); font-family: inherit; outline: none; }
+input:focus, textarea:focus { border-color: var(--blue-mid); }
+input.warn { border-color: #d97706; background: #fffbeb; }
+input[type="file"] { display: none; }
+.hint { font-size: 12px; color: var(--text-tertiary); margin-top: 6px; line-height: 1.5; }
+.sub { font-size: 11px; color: var(--text-tertiary); font-weight: 400; }
+.tag { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.tag-success { background: var(--green-light); color: var(--green-text); }
+.tag-info { background: var(--blue-light); color: var(--blue-text); }
+.tag-warn { background: var(--amber-light); color: var(--amber); }
+.tag-none { background: var(--gray-bg); color: var(--text-secondary); }
+.info-box { background: var(--gray-bg); border-radius: var(--radius-md); padding: 10px 12px; font-size: 13px; line-height: 1.6; margin-bottom: 8px; }
+.info-box b { font-weight: 600; }
+.key { background: var(--amber-light); color: var(--amber); }
+.bld-btn { text-align: left; padding: 14px; display: block; margin-bottom: 8px; }
+.bld-btn .t { font-size: 15px; font-weight: 600; }
+.progress { height: 8px; background: var(--gray-bg); border-radius: 4px; overflow: hidden; margin: 8px 0 14px; }
+.progress > div { height: 100%; background: var(--green); width: 0; transition: width .2s; }
+.m-row { display: flex; align-items: center; gap: 10px; padding: 12px 10px; border: 1px solid var(--gray-border); border-radius: var(--radius-md); margin-bottom: 8px; cursor: pointer; background: var(--white); }
+.m-row.done { border-color: var(--green); background: #fbfdf8; }
+.m-row.skip { opacity: .55; cursor: default; }
+.m-row .nm { font-size: 15px; font-weight: 600; }
+.m-row .meta { font-size: 12px; color: var(--text-secondary); }
+.m-row .grow { flex: 1; min-width: 0; }
+.m-row .val { text-align: right; font-weight: 700; color: var(--blue-text); font-size: 17px; }
+.slot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.slot { border: 1.5px dashed var(--gray-border2); border-radius: var(--radius-lg); padding: 8px; background: var(--white); }
+.slot.done { border-style: solid; border-color: var(--green); }
+.slot-title { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.slot-box { position: relative; width: 100%; aspect-ratio: 3/4; background: var(--gray-bg); border-radius: var(--radius-md); overflow: hidden; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; font-size: 40px; }
+.slot-box img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; }
+.slot .btn { padding: 8px 4px; font-size: 13px; }
+.status-bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--radius-md); background: var(--blue-light); border: 0.5px solid var(--blue-mid); font-size: 13px; color: var(--blue-text); margin-bottom: 12px; }
+.spinner { width: 16px; height: 16px; border: 2px solid rgba(24,95,165,0.3); border-top-color: var(--blue); border-radius: 50%; animation: spin 0.7s linear infinite; flex-shrink: 0; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.big-input { font-size: 26px !important; font-weight: 700; letter-spacing: 0.05em; text-align: center; }
+.calc { display: flex; justify-content: space-between; font-size: 13px; padding: 8px 0; border-bottom: 0.5px solid var(--gray-border); }
+.calc:last-child { border-bottom: none; }
+.msg { font-size: 13px; padding: 10px 12px; border-radius: var(--radius-md); margin-bottom: 10px; line-height: 1.5; }
+.msg.warn { background: var(--amber-light); color: var(--amber); }
+.msg.ok { background: var(--green-light); color: var(--green-text); }
+.toast { display: none; background: var(--green-light); color: var(--green-text); border: 0.5px solid var(--green); border-radius: var(--radius-md); padding: 10px 12px; font-size: 13px; margin-bottom: 12px; font-weight: 600; }
+.back { background: none; border: none; color: var(--blue); font-size: 14px; padding: 4px 0 10px; cursor: pointer; font-family: inherit; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--gray-border2); color: var(--text-secondary); font-size: 12px; }
+td { padding: 8px 4px; border-bottom: 0.5px solid var(--gray-border); }
+#api-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 200; align-items: center; justify-content: center; padding: 16px; }
+#api-overlay.show { display: flex; }
+.api-modal { background: var(--white); border-radius: var(--radius-lg); padding: 24px; width: 100%; max-width: 420px; }
+.api-modal h2 { font-size: 17px; font-weight: 600; margin-bottom: 8px; }
+.api-modal p { font-size: 13px; color: var(--text-secondary); margin-bottom: 16px; line-height: 1.6; }
+footer { text-align: center; padding: 1.5rem; font-size: 11px; color: var(--text-tertiary); }
+</style>
+</head>
+<body>
+
+<div id="api-overlay">
+  <div class="api-modal">
+    <h2>🔑 APIキー設定</h2>
+    <p>写真の数字をAIで読み取るためのキーです。入力したキーはこのスマホのブラウザにのみ保存されます。入れなくても、手入力で使えます。</p>
+    <div class="field-group">
+      <div class="field-label">Anthropic APIキー（sk-ant- から始まる文字列）</div>
+      <input type="password" id="api-key-input" placeholder="sk-ant-...">
+    </div>
+    <button class="btn btn-primary" onclick="saveApiKey()">保存して始める</button>
+    <button class="btn btn-secondary" onclick="closeApi()" style="margin-top:8px;">キーなしで手入力で使う</button>
+  </div>
+</div>
+
+<header>
+  <div>
+    <h1>💧 検針（物件別）</h1>
+    <span>えこぷろ 現場入力アプリ・試作</span>
+  </div>
+  <button class="settings-btn" onclick="showApiScreen()">⚙️</button>
+</header>
+
+<div id="app">
+
+  <!-- 物件を選ぶ -->
+  <div class="section active" id="s-home">
+    <div class="card">
+      <h2>① 検針表を読み込む</h2>
+      <p class="hint" style="margin:0 0 12px;">管理会社からもらった物件ごとの「検針表」（Excel .xlsx）を選んでください。メーター名と前回の指針を読み取り、今月分を書き足した検針表を作ります。検針表のデータはこの端末の中だけで処理され、ネットには送られません。</p>
+      <input type="file" id="xlsxIn" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      <button class="btn btn-primary" onclick="document.getElementById('xlsxIn').click()">📂 検針表（Excel）を選ぶ</button>
+      <div id="home-msg" style="margin-top:10px;"></div>
+      <p class="hint">※ 今は .xlsx 形式のみ対応です（古い .xls は、Excelで「.xlsxで保存」し直してください）。</p>
+    </div>
+  </div>
+
+  <!-- メーター一覧 -->
+  <div class="section" id="s-list">
+    <button class="back" onclick="goHome()">← 物件の選択へ</button>
+    <div class="card">
+      <h2 id="l-title"></h2>
+      <div id="l-info"></div>
+      <div class="toast" id="toast"></div>
+      <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--text-secondary);">
+        <span>検針の進み具合</span><span id="l-count"></span>
+      </div>
+      <div class="progress"><div id="l-bar"></div></div>
+      <div id="l-meters"></div>
+      <button class="btn btn-primary" id="toOutBtn" onclick="goOut()" style="margin-top:6px;">📋 結果を確認して出力する</button>
+    </div>
+  </div>
+
+  <!-- メーター1つを撮影 -->
+  <div class="section" id="s-meter">
+    <button class="back" onclick="goList()">← メーター一覧へ</button>
+    <div class="card">
+      <h2 id="m-title"></h2>
+      <div class="info-box" id="m-prev"></div>
+      <div class="slot-grid">
+        <div class="slot" id="slot-full">
+          <div class="slot-title">① 全景・名札 <span class="sub">任意</span></div>
+          <div class="slot-box"><span id="full-ph">🔎</span><img id="full-img" alt=""></div>
+          <div class="two-col">
+            <button class="btn" onclick="pick('full','Cam')">📷 撮影</button>
+            <button class="btn" onclick="pick('full','Gal')">🖼 選ぶ</button>
+          </div>
+        </div>
+        <div class="slot" id="slot-dial">
+          <div class="slot-title">② 数字 <span class="sub">必須</span></div>
+          <div class="slot-box"><span id="dial-ph">💧</span><img id="dial-img" alt=""></div>
+          <div class="two-col">
+            <button class="btn" onclick="pick('dial','Cam')">📷 撮影</button>
+            <button class="btn" onclick="pick('dial','Gal')">🖼 選ぶ</button>
+          </div>
+        </div>
+      </div>
+      <input type="file" id="fullCam" accept="image/*" capture="environment">
+      <input type="file" id="fullGal" accept="image/*">
+      <input type="file" id="dialCam" accept="image/*" capture="environment">
+      <input type="file" id="dialGal" accept="image/*">
+
+      <div id="m-reading" class="status-bar" style="display:none"><div class="spinner"></div><span>AIが数字を読み取り中です...</span></div>
+      <div id="m-msg"></div>
+
+      <div class="field-group">
+        <div class="field-label">今回の指針（㎥） <span style="color:#c00">*</span> <span class="sub">写真を見ながら確認してください</span></div>
+        <input type="text" id="m-val" class="big-input" inputmode="numeric" placeholder="例: 2225">
+      </div>
+      <div class="info-box" id="m-calc" style="display:none"></div>
+      <div class="field-group">
+        <div class="field-label">備考 <span class="sub">任意</span></div>
+        <input type="text" id="m-memo" placeholder="漏水の疑いあり、など">
+      </div>
+
+      <div class="two-col" style="margin-bottom:8px;">
+        <button class="btn btn-secondary" id="manualBtn" onclick="runOCR()">🤖 AIで読み取り直す</button>
+        <button class="btn btn-primary" id="saveBtn" onclick="saveMeter()">✔ 記録</button>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:var(--text-secondary);">
+        <input type="checkbox" id="auto-save" checked style="display:inline-block;width:18px;height:18px;">
+        記録するとき、写真をスマホへ自動保存する
+      </label>
+    </div>
+  </div>
+
+  <!-- 出力 -->
+  <div class="section" id="s-out">
+    <button class="back" onclick="goList()">← メーター一覧へ</button>
+    <div class="card">
+      <h2>結果の確認・出力</h2>
+      <table>
+        <thead><tr><th>メーター</th><th>前回</th><th>今回</th><th>使用量</th></tr></thead>
+        <tbody id="o-body"></tbody>
+      </table>
+      <div id="o-warn" style="margin-top:12px;"></div>
+    </div>
+    <div class="card">
+      <div class="field-group">
+        <div class="field-label">検針日</div>
+        <input type="date" id="o-date">
+      </div>
+      <div class="field-group">
+        <div class="field-label">検針業者（検針表の「検針業者」欄）</div>
+        <input type="text" id="o-vendor" value="ビルマネージメント">
+      </div>
+      <button class="btn btn-primary" onclick="exportAll()">🗂 検針表＋写真をまとめてZIPで保存</button>
+      <button class="btn" onclick="exportXlsx()" style="margin-top:8px;">📊 検針表（Excel）だけ保存</button>
+      <p class="hint" style="margin-top:8px;">※ 検針表は、元の書式のまま右に今月分の列を足した形です。ZIPの中は「検針表.xlsx」と、写真の入った「ARKNISHIJINⅡ検針日水道検針」フォルダです。</p>
+    </div>
+  </div>
+
+</div>
+
+<footer>えこぷろ 検針アプリ（物件別・試作）</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+// ====================== 共通 ======================
+const $ = id => document.getElementById(id);
+function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch(e) { return ''; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch(e) {} }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function localDate() { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+function dotDate(iso) { return iso.replaceAll('-', '.'); }
+
+let B = null;            // 選択中の物件
+let results = {};        // メーター番号 -> { reading, usage, memo, full, dial }
+let cur = -1;            // 今撮影しているメーター
+const photos = { full: null, dial: null };
+let ocrRunning = false, ocrToken = 0;
+
+// ---------- APIキー ----------
+function getApiKey() { return lsGet('ecopro_meter_apikey'); }
+function saveApiKey() {
+  const key = $('api-key-input').value.trim();
+  if (!key || !key.startsWith('sk-ant-')) { alert('正しいAPIキーを入力してください（sk-ant- から始まります）'); return; }
+  lsSet('ecopro_meter_apikey', key); $('api-overlay').classList.remove('show');
+}
+function showApiScreen() { const k = getApiKey(); if (k) $('api-key-input').value = k; $('api-overlay').classList.add('show'); }
+function closeApi() { lsSet('ecopro_meter_nokey', '1'); $('api-overlay').classList.remove('show'); }
+window.addEventListener('load', () => { if (!getApiKey() && !lsGet('ecopro_meter_nokey')) showApiScreen(); });
+
+// ---------- 画面 ----------
+function show(id) {
+  document.querySelectorAll('.section').forEach(s => s.classList.toggle('active', s.id === id));
+  window.scrollTo(0, 0);
+}
+function goHome() {
+  if (Object.keys(results).length && !confirm('物件を切り替えると、今回の記録は消えます。よろしいですか？')) return;
+  results = {}; B = null; show('s-home');
+}
+function goList() { renderList(); show('s-list'); }
+
+// ---------- 検針表の読み込み ----------
+const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const norm = s => String(s == null ? '' : s).replace(/[\s\u3000]+/g, '');
+function colNum(l) { let n = 0; for (const ch of l) n = n * 26 + ch.charCodeAt(0) - 64; return n; }
+function colLet(n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+const xml = s => new DOMParser().parseFromString(s, 'application/xml');
+async function parseWorkbook(buf, fileName) {
+  const zip = await JSZip.loadAsync(buf);
+  const wb = xml(await zip.file('xl/workbook.xml').async('string'));
+  const sh = wb.getElementsByTagName('sheet')[0];
+  const rid = sh.getAttributeNS(NSR, 'id') || sh.getAttribute('r:id');
+  const rels = xml(await zip.file('xl/_rels/workbook.xml.rels').async('string'));
+  let target = Array.from(rels.getElementsByTagName('Relationship')).find(r => r.getAttribute('Id') === rid).getAttribute('Target');
+  const sheetPath = target.startsWith('/') ? target.slice(1) : 'xl/' + target;
+  const ss = [];
+  const ssf = zip.file('xl/sharedStrings.xml');
+  if (ssf) Array.from(xml(await ssf.async('string')).getElementsByTagName('si')).forEach(si => ss.push(Array.from(si.getElementsByTagName('t')).filter(x => x.parentNode.localName !== 'rPh').map(x => x.textContent).join('')));
+  const sd = xml(await zip.file(sheetPath).async('string'));
+  const cells = {};
+  Array.from(sd.getElementsByTagName('c')).forEach(c => {
+    const ref = c.getAttribute('r'), t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
+    let val = null;
+    if (t === 'inlineStr') val = Array.from(c.getElementsByTagName('t')).filter(x => x.parentNode.localName !== 'rPh').map(x => x.textContent).join('');
+    else if (v) { val = t === 's' ? ss[Number(v.textContent)] : v.textContent; if (t !== 's' && t !== 'str' && t !== 'e' && val !== '' && !isNaN(Number(val))) val = Number(val); }
+    if (val !== null && val !== '') cells[ref] = val;
+  });
+  const cell = (col, row) => cells[colLet(col) + row];
+  // 見出し行（「使用量」「指針」の行）を探す
+  let hr = 0, readCols = [];
+  for (let r = 1; r <= 40 && !hr; r++) {
+    const cs = []; for (let c = 1; c <= 60; c++) if (norm(cell(c, r)) === '指針') cs.push(c);
+    if (cs.length) { hr = r; readCols = cs; }
+  }
+  if (!hr) throw new Error('「指針」の見出しが見つかりませんでした。この書式にはまだ対応していません。');
+  const periods = readCols.map(rc => ({ rc, uc: rc - 1, date: String(cell(rc - 1, hr - 1) || '') }));
+  const meters = [];
+  for (let r = hr + 1; r <= hr + 60; r++) {
+    const nm = cell(1, r); if (nm == null || nm === '') break;
+    const hist = [];
+    periods.forEach(p => { const rd = cell(p.rc, r), us = cell(p.uc, r); if (typeof rd === 'number') hist.push([p.date, typeof us === 'number' ? us : null, rd]); });
+    meters.push({ name: String(nm), short: safeName(String(nm)), pipe: String(cell(2, r) || ''), row: r, skip: hist.length === 0, hist });
+  }
+  if (!meters.length) throw new Error('メーターの行が見つかりませんでした。');
+  const info = {};
+  for (let r = 1; r < hr - 2; r++) { const l = norm(cell(1, r)); if (l) info[l.replace('：', '')] = String(cell(2, r) || ''); }
+  let key = ''; Object.keys(cells).forEach(k => { if (typeof cells[k] === 'string' && cells[k].includes('キーボックス')) key = cells[k].replace('★', ''); });
+  const sched = info['検針日'] || '';
+  const kind = /電気|電力/.test(sched + fileName) ? '電気' : /水道|水/.test(sched + fileName) ? '水道' : '';
+  const last = periods[periods.length - 1];
+  const dimEl = sd.getElementsByTagName('dimension')[0], dim = dimEl ? (dimEl.getAttribute('ref') || '') : '';
+  const lastRow = Number((dim.match(/(\d+)$/) || [])[1] || (hr + meters.length));
+  return { name: info['物件名'] || fileName.replace(/\.xlsx$/i, ''), kind, address: info['住所'] || '', schedule: sched, note: info['備考'] || '', key, meters, buf,
+    tpl: { sheetPath, hr, lastRow, pu: colLet(last.uc), pr: colLet(last.rc), nu: colLet(last.rc + 1), nr: colLet(last.rc + 2), lastRc: last.rc + 2 },
+    folderName: d => `${safeName(info['物件名'] || '')}${d}${kind}検針` };
+}
+$('xlsxIn').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  $('home-msg').innerHTML = '<div class="msg ok">読み込み中...</div>';
+  try {
+    if (typeof JSZip === 'undefined') throw new Error('読み込み用の部品を取得できませんでした。通信状況を確認して再読み込みしてください。');
+    B = await parseWorkbook(await f.arrayBuffer(), f.name); results = {};
+    $('o-date').value = localDate(); $('home-msg').innerHTML = '';
+    renderList(); show('s-list');
+  } catch(err) {
+    B = null; $('home-msg').innerHTML = `<div class="msg warn">⚠ ${esc(err.message || '読み込めませんでした')}</div>`;
+  }
+});
+
+// ---------- メーター一覧 ----------
+function lastHist(m) { return m.hist.length ? m.hist[m.hist.length - 1] : null; }
+function renderList() {
+  $('l-title').textContent = `${B.name}（${B.kind}）`;
+  $('l-info').innerHTML =
+    `<div class="info-box"><b>検針日</b> ${esc(B.schedule)}<br><b>備考</b> ${esc(B.note)}</div>` +
+    (B.key ? `<div class="info-box key">🔑 ${esc(B.key)}</div>` : '');
+  const targets = B.meters.filter(m => !m.skip);
+  const done = targets.filter(m => results[B.meters.indexOf(m)]).length;
+  $('l-count').textContent = `${done} / ${targets.length}`;
+  $('l-bar').style.width = (targets.length ? done / targets.length * 100 : 0) + '%';
+  $('l-meters').innerHTML = B.meters.map((m, i) => {
+    const r = results[i], lh = lastHist(m);
+    if (m.skip) return `<div class="m-row skip"><div class="grow"><div class="nm">${esc(m.name)}</div><div class="meta">検針表でも空欄のため対象外</div></div><span class="tag tag-none">対象外</span></div>`;
+    return `<div class="m-row ${r ? 'done' : ''}" onclick="openMeter(${i})">
+      <div class="grow"><div class="nm">${esc(m.name)}</div><div class="meta">前回 ${lh ? lh[2] + '（' + lh[0] + '）' : '-'}・${esc(m.pipe)}</div></div>
+      ${r ? `<div><div class="val">${esc(r.reading)}</div><div class="meta" style="text-align:right">使用量 ${r.usage == null ? '-' : r.usage}</div></div>` : ''}
+      <span class="tag ${r ? (r.flag ? 'tag-warn' : 'tag-success') : 'tag-none'}">${r ? (r.flag ? '要確認' : '完了') : '未'}</span></div>`;
+  }).join('');
+  $('toOutBtn').disabled = done === 0;
+}
+function showToast(t) {
+  const el = $('toast'); el.textContent = t; el.style.display = 'block';
+  clearTimeout(showToast._t); showToast._t = setTimeout(() => { el.style.display = 'none'; }, 6000);
+}
+
+// ---------- メーター画面 ----------
+function openMeter(i) {
+  const m = B.meters[i]; if (m.skip) return;
+  cur = i; ocrToken++; ocrRunning = false; setReading(false);
+  clearPhotos();
+  const r = results[i];
+  if (r) { restorePhotos(r); }
+  $('m-title').textContent = m.name;
+  const lh = lastHist(m);
+  $('m-prev').innerHTML = `<b>前回の指針 ${lh ? lh[2] : '-'}</b>（${lh ? lh[0] : '-'}）・配管径 ${esc(m.pipe)}<br>最近の使用量: ${m.hist.map(h => h[1]).join(' → ') || '-'}`;
+  $('m-val').value = r ? r.reading : ''; $('m-val').classList.remove('warn');
+  $('m-memo').value = r ? (r.memo || '') : '';
+  $('m-msg').innerHTML = '';
+  updateCalc();
+  show('s-meter');
+}
+function pick(kind, mode) { $(kind + mode).click(); }
+function loadImage(blob) {
+  return new Promise((res, rej) => { const u = URL.createObjectURL(blob), im = new Image();
+    im.onload = () => { URL.revokeObjectURL(u); res(im); }; im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('画像を読み込めませんでした')); }; im.src = u; });
+}
+async function shrink(blob, max, q) {
+  const im = await loadImage(blob), s = Math.min(1, max / Math.max(im.width, im.height));
+  const c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s);
+  c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(b => r(b || blob), 'image/jpeg', q));
+}
+function blobToBase64(blob) {
+  return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(blob); });
+}
+function paintPhoto(kind) {
+  const img = $(kind + '-img'), p = photos[kind];
+  if (p) { img.src = p.url; img.style.display = 'block'; $(kind + '-ph').style.display = 'none'; $('slot-' + kind).classList.add('done'); }
+  else { img.style.display = 'none'; img.src = ''; $(kind + '-ph').style.display = ''; $('slot-' + kind).classList.remove('done'); }
+}
+function clearPhotos() {
+  ['full', 'dial'].forEach(k => { if (photos[k]) URL.revokeObjectURL(photos[k].url); photos[k] = null; paintPhoto(k); });
+}
+function restorePhotos(r) {
+  ['full', 'dial'].forEach(k => { if (r[k]) { photos[k] = { blob: r[k], url: URL.createObjectURL(r[k]) }; paintPhoto(k); } });
+}
+async function setPhoto(kind, file) {
+  if (!file) return;
+  try {
+    const blob = await shrink(file, 2000, 0.85);
+    if (photos[kind]) URL.revokeObjectURL(photos[kind].url);
+    photos[kind] = { blob, url: URL.createObjectURL(blob) };
+    paintPhoto(kind);
+    if (kind === 'dial' && getApiKey()) runOCR();   // 数字の写真が入ったら自動で読み取る
+  } catch(e) { alert('写真を読み込めませんでした: ' + e.message); }
+}
+['fullCam', 'fullGal', 'dialCam', 'dialGal'].forEach(id => $(id).addEventListener('change', e => {
+  setPhoto(id.startsWith('full') ? 'full' : 'dial', e.target.files[0]); e.target.value = '';
+}));
+
+// ---------- AI読み取り ----------
+const DIAL_PROMPT = '水道メーターの数字窓の写真です。窓に並ぶ黒い数字（単位は㎥の整数部分）を、左から順に読み取ってください。\n・赤い数字や、赤い針の小さな丸い目盛り（0.1㎥以下の桁）は含めないでください。\n・窓の下に半分だけ見える次の数字の段は無視してください。\n・製造番号、バーコード、シールの数字は読まないでください。\n・数字のみを返し、他の文字は一切書かないでください。\n・読み取れない場合は「不明」とだけ返してください。';
+async function askClaude(blob, prompt) {
+  const apiKey = getApiKey();
+  if (!apiKey) throw new Error('APIキーが未設定です');
+  const small = await shrink(blob, 1400, 0.85), b64 = await blobToBase64(small);
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify({ model: 'claude-opus-4-6', max_tokens: 50, messages: [{ role: 'user', content: [
+      { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }, { type: 'text', text: prompt } ] }] })
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error.message || 'APIエラー');
+  return (data.content?.[0]?.text || '').trim();
+}
+function parseDial(raw) {
+  raw = raw.replace(/(\d)[\s,]+(?=\d)/g, '$1');
+  if (/\d{8,}/.test(raw)) return '';
+  const m = raw.match(/\d{1,6}/);
+  return m ? String(parseInt(m[0], 10)) : '';
+}
+function setReading(on) { $('m-reading').style.display = on ? 'flex' : 'none'; $('saveBtn').disabled = on; }
+async function runOCR() {
+  if (ocrRunning) return;
+  if (!photos.dial) { alert('先に「② 数字」の写真を撮影してください'); return; }
+  if (!getApiKey()) { showApiScreen(); return; }
+  const token = ++ocrToken; ocrRunning = true; setReading(true); $('m-msg').innerHTML = '';
+  let val = '', err = '';
+  try { val = parseDial(await askClaude(photos.dial.blob, DIAL_PROMPT)); } catch(e) { err = e.message || ''; }
+  if (token !== ocrToken) return;
+  ocrRunning = false; setReading(false);
+  if (val) { $('m-val').value = val; $('m-val').classList.remove('warn'); }
+  else { $('m-val').classList.add('warn'); $('m-msg').innerHTML = `<div class="msg warn">⚠ 数字を読み取れませんでした${err ? '（' + esc(err) + '）' : ''}。写真を見ながら入力してください。</div>`; $('m-val').focus(); }
+  updateCalc();
+}
+
+// ---------- 使用量・チェック ----------
+function judge(m, val) {
+  const lh = lastHist(m), prev = lh ? lh[2] : null;
+  if (val === '' || isNaN(Number(val))) return null;
+  const n = Number(val), usage = prev == null ? null : n - prev;
+  const maxU = Math.max(0, ...m.hist.map(h => h[1]));
+  const thr = Math.max(5, maxU * 3);
+  const warns = [];
+  if (usage != null && usage < 0) warns.push('前回の指針より小さい値です。読み間違いか、メーター交換の可能性があります。');
+  else if (usage != null && usage > thr) warns.push(`使用量が ${usage} ㎥で、いつもより大きく増えています（最近の最大 ${maxU} ㎥）。`);
+  return { n, prev, usage, warns };
+}
+function updateCalc() {
+  const m = B.meters[cur], j = judge(m, $('m-val').value.trim());
+  const box = $('m-calc'), msg = $('m-msg');
+  msg.querySelectorAll('.js').forEach(e => e.remove());
+  if (!j) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  box.innerHTML = `前回 ${j.prev == null ? '-' : j.prev} → 今回 <b>${j.n}</b>　使用量 <b>${j.usage == null ? '-' : j.usage} ㎥</b>`;
+  j.warns.forEach(w => msg.insertAdjacentHTML('beforeend', `<div class="msg warn js">⚠ ${esc(w)}</div>`));
+}
+$('m-val').addEventListener('input', () => { $('m-val').classList.remove('warn'); updateCalc(); });
+
+function safeName(s) { return s.replace(/[\\/:*?"<>|\s（）()]+/g, ''); }
+function downloadBlob(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function saveMeter() {
+  if (ocrRunning) { alert('AIが読み取り中です。少しお待ちください'); return; }
+  const m = B.meters[cur], v = $('m-val').value.trim();
+  if (!photos.dial) { alert('「② 数字」の写真がありません'); return; }
+  if (!/^\d+$/.test(v)) { alert('指針は整数で入力してください（例: 2225）'); $('m-val').focus(); return; }
+  const j = judge(m, v);
+  if (j.usage != null && j.usage < 0 && !confirm('前回の指針より小さい値です。このまま記録しますか？')) return;
+  results[cur] = { reading: v, usage: j.usage, flag: j.warns.length > 0, memo: $('m-memo').value.trim(),
+                   full: photos.full ? photos.full.blob : null, dial: photos.dial.blob };
+  if ($('auto-save').checked) {
+    const base = `${safeName(B.name)}_${m.short}`;
+    const rec = results[cur];
+    downloadBlob(rec.dial, `${base}_数字.jpg`);
+    if (rec.full) setTimeout(() => downloadBlob(rec.full, `${base}_全景.jpg`), 500);
+  }
+  const next = B.meters.findIndex((x, i) => !x.skip && !results[i]);
+  showToast(`✔ ${m.name} を記録しました（${v} ㎥）` + (next >= 0 ? `。次は ${B.meters[next].name} です。` : '。すべて終わりました。'));
+  clearPhotos(); goList();
+}
+
+// ---------- 出力 ----------
+function goOut() {
+  const rows = B.meters.map((m, i) => {
+    const r = results[i], lh = lastHist(m);
+    if (m.skip) return `<tr><td>${esc(m.name)}</td><td colspan="3"><span class="sub">対象外</span></td></tr>`;
+    return `<tr><td>${esc(m.name)}</td><td>${lh ? lh[2] : '-'}</td><td>${r ? '<b>' + esc(r.reading) + '</b>' : '<span class="tag tag-none">未</span>'}</td><td>${r ? (r.usage == null ? '-' : r.usage) : ''}${r && r.flag ? ' <span class="tag tag-warn">要確認</span>' : ''}</td></tr>`;
+  });
+  $('o-body').innerHTML = rows.join('');
+  const missing = B.meters.filter((m, i) => !m.skip && !results[i]).map(m => m.name);
+  const flags = B.meters.filter((m, i) => results[i] && results[i].flag).map(m => m.name);
+  let h = '';
+  if (missing.length) h += `<div class="msg warn">⚠ まだ検針していないメーターがあります: ${esc(missing.join('、'))}。この列は検針表の空欄のまま出力されます。</div>`;
+  if (flags.length) h += `<div class="msg warn">⚠ 要確認: ${esc(flags.join('、'))}（使用量がいつもと違います）</div>`;
+  if (!missing.length && !flags.length) h = '<div class="msg ok">すべて記録済みで、使用量にも異常はありません。</div>';
+  $('o-warn').innerHTML = h;
+  show('s-out');
+}
+
+// 元の検針表Excelの右に、今月分の列を足す（書式はそのまま）
+const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+async function buildXlsx() {
+  const T = B.tpl;
+  const zip = await JSZip.loadAsync(B.buf);
+  const doc = new DOMParser().parseFromString(await zip.file(T.sheetPath).async('string'), 'application/xml');
+  const rowEl = {};
+  Array.from(doc.getElementsByTagName('row')).forEach(r => { rowEl[r.getAttribute('r')] = r; });
+  const styleOf = (rn, col) => { const r = rowEl[rn]; if (!r) return null; const c = Array.from(r.getElementsByTagName('c')).find(x => x.getAttribute('r') === col + rn); return c ? c.getAttribute('s') : null; };
+  const mk = (ref, s, o = {}) => {
+    const c = doc.createElementNS(NS, 'c'); c.setAttribute('r', ref); if (s != null) c.setAttribute('s', s);
+    if (o.str != null) { c.setAttribute('t', 'inlineStr'); const is = doc.createElementNS(NS, 'is'), t = doc.createElementNS(NS, 't'); t.textContent = o.str; is.appendChild(t); c.appendChild(is); }
+    else {
+      if (o.f) { const f = doc.createElementNS(NS, 'f'); f.textContent = o.f; c.appendChild(f); }
+      if (o.n != null && o.n !== '') { const v = doc.createElementNS(NS, 'v'); v.textContent = String(o.n); c.appendChild(v); }
+    }
+    return c;
+  };
+  const U = T.nu, R = T.nr, P = T.pr, prevU = T.pu;
+  const dateStr = dotDate($('o-date').value || localDate());
+  const vendor = $('o-vendor').value.trim() || 'ビルマネージメント';
+  const put = (rn, o1, o2) => {
+    const row = rowEl[rn]; if (!row) return;
+    row.appendChild(mk(U + rn, styleOf(rn, prevU), o1 || {}));
+    row.appendChild(mk(R + rn, styleOf(rn, P), o2 || {}));
+    row.setAttribute('spans', '1:' + T.lastRc);
+  };
+  put(T.hr - 2, { str: vendor }, {});
+  put(T.hr - 1, { str: dateStr }, {});
+  put(T.hr, { str: '使用量' }, { str: '指\u3000針' });
+  B.meters.forEach((m, i) => {
+    const r = results[i], rn = String(m.row);
+    if (!r) { put(rn, {}, {}); return; }
+    put(rn, { f: `${R}${rn}-${P}${rn}`, n: r.usage }, { n: r.reading });
+  });
+  const mc = doc.getElementsByTagName('mergeCells')[0];
+  [[T.hr - 2], [T.hr - 1]].forEach(([rn]) => { const e = doc.createElementNS(NS, 'mergeCell'); e.setAttribute('ref', `${U}${rn}:${R}${rn}`); mc.appendChild(e); });
+  mc.setAttribute('count', String(mc.getElementsByTagName('mergeCell').length));
+  doc.getElementsByTagName('dimension')[0].setAttribute('ref', `A1:${R}${T.lastRow}`);
+  // 列が増えても印刷で横1ページに収める
+  const ws = doc.documentElement;
+  if (!ws.getElementsByTagName('sheetPr').length) {
+    const sp = doc.createElementNS(NS, 'sheetPr'), pp = doc.createElementNS(NS, 'pageSetUpPr'); pp.setAttribute('fitToPage', '1'); sp.appendChild(pp); ws.insertBefore(sp, ws.firstChild);
+  }
+  const ps = doc.getElementsByTagName('pageSetup')[0]; if (ps) { ps.setAttribute('fitToWidth', '1'); ps.setAttribute('fitToHeight', '0'); }
+  zip.file(T.sheetPath, new XMLSerializer().serializeToString(doc));
+  // 計算チェーンは外し、開いたときに再計算させる
+  zip.remove('xl/calcChain.xml');
+  const ct = zip.file('[Content_Types].xml'); if (ct) zip.file('[Content_Types].xml', (await ct.async('string')).replace(/<Override[^>]*calcChain[^>]*\/>/, ''));
+  const rels = zip.file('xl/_rels/workbook.xml.rels'); if (rels) zip.file('xl/_rels/workbook.xml.rels', (await rels.async('string')).replace(/<Relationship [^>]*calcChain[^>]*\/>/, ''));
+  const wb = zip.file('xl/workbook.xml'); if (wb) zip.file('xl/workbook.xml', (await wb.async('string')).replace(/<calcPr([^>]*)\/>/, (a, x) => `<calcPr${x} fullCalcOnLoad="1"/>`));
+  return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', compression: 'DEFLATE' });
+}
+async function exportXlsx() {
+  if (typeof JSZip === 'undefined') { alert('ZIP機能の読み込みに失敗しました。通信状況を確認して再読み込みしてください。'); return; }
+  downloadBlob(await buildXlsx(), `検針表_${safeName(B.name)}_${dotDate($('o-date').value || localDate())}.xlsx`);
+}
+async function exportAll() {
+  if (typeof JSZip === 'undefined') { alert('ZIP機能の読み込みに失敗しました。通信状況を確認して再読み込みしてください。'); return; }
+  const date = dotDate($('o-date').value || localDate());
+  const folder = B.folderName(date), zip = new JSZip();
+  zip.file('検針表.xlsx', await buildXlsx());
+  let n = 0;
+  B.meters.forEach((m, i) => {
+    const r = results[i]; if (!r) return;
+    n++; const base = `${String(n).padStart(2, '0')}_${m.short}`;
+    if (r.full) zip.file(`${folder}/${base}_全景.jpg`, r.full);
+    zip.file(`${folder}/${base}_数字.jpg`, r.dial);
+  });
+  downloadBlob(await zip.generateAsync({ type: 'blob', compression: 'STORE' }), `${safeName(B.name)}_${B.kind}_${date}.zip`);
+}
+
+window.addEventListener('beforeunload', e => { if (Object.keys(results).length) { e.preventDefault(); e.returnValue = ''; } });
+</script>
+</body>
+</html>
