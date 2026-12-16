@@ -564,7 +564,7 @@ async function buildXlsx() {
   zip.remove('xl/calcChain.xml');
   const ct = zip.file('[Content_Types].xml'); if (ct) zip.file('[Content_Types].xml', (await ct.async('string')).replace(/<Override[^>]*calcChain[^>]*\/>/, ''));
   const rels = zip.file('xl/_rels/workbook.xml.rels'); if (rels) zip.file('xl/_rels/workbook.xml.rels', (await rels.async('string')).replace(/<Relationship [^>]*calcChain[^>]*\/>/, ''));
-  const wb = zip.file('xl/workbook.xml'); if (wb) zip.file('xl/workbook.xml', (await wb.async('string')).replace(/<calcPr([^>]*)\/>/, (a, x) => `<calcPr${x} fullCalcOnLoad="1"/>`));
+  const wb = zip.file('xl/workbook.xml'); if (wb) zip.file('xl/workbook.xml', (await wb.async('string')).replace(/<calcPr([^>]*)\/>/, (a, x) => `<calcPr${x.replace(/\s+fullCalcOnLoad="[^"]*"/g, '')} fullCalcOnLoad="1"/>`));
   return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', compression: 'DEFLATE' });
 }
 async function exportXlsx() {
