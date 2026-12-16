@@ -120,6 +120,18 @@ footer { text-align: center; padding: 1.5rem; font-size: 11px; color: var(--text
       <input type="file" id="xlsxIn" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
       <button class="btn btn-primary" onclick="document.getElementById('xlsxIn').click()">📂 検針表（Excel）を選ぶ</button>
       <div id="home-msg" style="margin-top:10px;"></div>
+      <details style="margin-top:12px;">
+        <summary style="font-size:13px;font-weight:600;cursor:pointer;">📱 検針表が選べないとき（iPhoneの方はこちら）</summary>
+        <div class="info-box" style="margin-top:8px;">
+          検針表（Excel）が「ファイル」アプリに入っていないと、選べません。次の手順で、先に保存してください。<br>
+          <b>1.</b> 検針表が付いているメールを開く。<br>
+          <b>2.</b> 添付ファイルをタップして開き、「共有」ボタン（四角から上向きの矢印）をタップ。<br>
+          <b>3.</b> 「ファイルに保存」→「このiPhone内」の「Downloads」→「保存」。<br>
+          <b>4.</b> このアプリに戻り、「検針表（Excel）を選ぶ」→「ブラウズ」→「このiPhone内」→「Downloads」から選ぶ。<br>
+          ※ 画面のスクリーンショットではなく、Excelのファイルを保存してください。<br>
+          ※ 検針が終わって保存したZIPも、「ファイル」アプリの「Downloads」に入ります。
+        </div>
+      </details>
       <p class="hint">※ 今は .xlsx 形式のみ対応です（古い .xls は、Excelで「.xlsxで保存」し直してください）。</p>
     </div>
   </div>
