@@ -286,6 +286,8 @@ async function parseWorkbook(buf, fileName) {
   const sh = wb.getElementsByTagName('sheet')[0];
   const rid = sh.getAttributeNS(NSR, 'id') || sh.getAttribute('r:id');
   const rels = xml(await zip.file('xl/_rels/workbook.xml.rels').async('string'));
+  const shNames = Array.from(wb.getElementsByTagName('sheet')).map(s => s.getAttribute('name'));
+  if (shNames.includes('電気使用量') && shNames.includes('水道使用量')) return parseTenantBook(zip, wb, rels, fileName, buf);
   let target = Array.from(rels.getElementsByTagName('Relationship')).find(r => r.getAttribute('Id') === rid).getAttribute('Target');
   const sheetPath = target.startsWith('/') ? target.slice(1) : 'xl/' + target;
   const ss = [];
@@ -329,6 +331,64 @@ async function parseWorkbook(buf, fileName) {
     tpl: { sheetPath, hr, lastRow, pu: colLet(last.uc), pr: colLet(last.rc), nu: colLet(last.rc + 1), nr: colLet(last.rc + 2), lastRc: last.rc + 2 },
     folderName: d => `${safeName(info['物件名'] || '')}${d}${kind}検針` };
 }
+
+// ---------- テナント一覧型の検針表（電気使用量・水道使用量シート。例：橋口ビル） ----------
+async function loadSS(zip) {
+  const ss = [], f = zip.file('xl/sharedStrings.xml');
+  if (f) Array.from(xml(await f.async('string')).getElementsByTagName('si')).forEach(si => ss.push(Array.from(si.getElementsByTagName('t')).filter(x => x.parentNode.localName !== 'rPh').map(x => x.textContent).join('')));
+  return ss;
+}
+function cellsOf(sd, ss) {
+  const cells = {};
+  Array.from(sd.getElementsByTagName('c')).forEach(c => {
+    const ref = c.getAttribute('r'), t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0];
+    let val = null;
+    if (t === 'inlineStr') val = Array.from(c.getElementsByTagName('t')).filter(x => x.parentNode.localName !== 'rPh').map(x => x.textContent).join('');
+    else if (v) { val = t === 's' ? ss[Number(v.textContent)] : v.textContent; if (t !== 's' && t !== 'str' && t !== 'e' && val !== '' && !isNaN(Number(val))) val = Number(val); }
+    if (val !== null && val !== '') cells[ref] = val;
+  });
+  return cells;
+}
+function sheetPathOf(wb, rels, name) {
+  const sh = Array.from(wb.getElementsByTagName('sheet')).find(s => s.getAttribute('name') === name);
+  const rid = sh.getAttributeNS(NSR, 'id') || sh.getAttribute('r:id');
+  const t = Array.from(rels.getElementsByTagName('Relationship')).find(r => r.getAttribute('Id') === rid).getAttribute('Target');
+  return t.startsWith('/') ? t.slice(1) : 'xl/' + t;
+}
+async function parseTenantBook(zip, wb, rels, fileName, buf) {
+  const ss = await loadSS(zip);
+  const read = async name => { const path = sheetPathOf(wb, rels, name); return { path, cells: cellsOf(xml(await zip.file(path).async('string')), ss) }; };
+  const e = await read('電気使用量'), w = await read('水道使用量'), k = await read('検針表');
+  const meters = []; let filled = 0;
+  for (let r = 5; r <= 60; r++) {
+    if (String(e.cells['A' + r] || '').includes('備')) break;
+    const c = e.cells['C' + r];
+    if (c == null || norm(c) === '' || norm(c) === '計') continue;
+    const id = e.cells['B' + r] || '';
+    [['F', 'G', '電灯'], ['J', 'K', '冷暖房']].forEach(([pc, cc, label]) => {
+      const prev = e.cells[pc + r]; if (typeof prev !== 'number') return;
+      if (typeof e.cells[cc + r] === 'number') filled++;
+      meters.push({ sec: '電気', unit: 'kWh', name: `${id} ${String(c).replace(/[\s\u3000]+/g, ' ')}（${label}）`.trim(), short: safeName(`電気${id}${c}${label}`), pipe: '', row: r, sheet: e.path, prevRef: pc + r, curRef: cc + r, skip: false,
+        hist: [[String(e.cells[pc + '4'] || '前回'), null, prev]] });
+    });
+  }
+  let seq = 0;
+  for (let r = 5; r <= 40; r++) {
+    const b = w.cells['B' + r]; if (b == null || norm(b) === '') continue;
+    if (norm(b) === '合計') break;
+    const a = w.cells['A' + r], fl = a == null || a === '' ? '' : (typeof a === 'number' ? a + 'F' : String(a));
+    const prev = w.cells['D' + r]; if (typeof prev !== 'number') continue;
+    if (typeof w.cells['F' + r] === 'number') filled++;
+    seq++;
+    meters.push({ sec: '水道', unit: '㎥', name: `${seq}. ${String(b).replace(/[\s\u3000]+/g, ' ')}${fl ? '（' + fl + '）' : ''}（水道）`, short: safeName(`水道${seq}${b}`), pipe: '', row: r, sheet: w.path, prevRef: 'D' + r, curRef: 'F' + r, skip: false,
+      hist: [['前回', null, prev]] });
+  }
+  if (!meters.length) throw new Error('メーターの行が見つかりませんでした。');
+  const bname = String(k.cells['A3'] || '').split(/[\s\u3000]+/).filter(Boolean)[0] || fileName.replace(/\.xlsx$/i, '');
+  return { name: bname, kind: '電気・水道', address: '', schedule: '', note: '', key: '', meters, buf, filled,
+    tenant: { elec: e.path, water: w.path, kenshin: k.path },
+    folderName: d => `${safeName(bname)}${d}検針` };
+}
 $('xlsxIn').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   $('home-msg').innerHTML = '<div class="msg ok">読み込み中...</div>';
@@ -347,7 +407,8 @@ function lastHist(m) { return m.hist.length ? m.hist[m.hist.length - 1] : null; 
 function renderList() {
   $('l-title').textContent = `${B.name}（${B.kind}）`;
   $('l-info').innerHTML =
-    `<div class="info-box"><b>検針日</b> ${esc(B.schedule)}<br><b>備考</b> ${esc(B.note)}</div>` +
+    (B.schedule || B.note ? `<div class="info-box"><b>検針日</b> ${esc(B.schedule)}<br><b>備考</b> ${esc(B.note)}</div>` : '') +
+    (B.filled ? `<div class="msg warn">⚠ 検針表の「今月分」の欄に、すでに数字が入っているメーターが ${B.filled} か所あります。前月分に移した検針表かを確認してください（出力すると上書きされます）。</div>` : '') +
     (B.key ? `<div class="info-box key">🔑 ${esc(B.key)}</div>` : '');
   const targets = B.meters.filter(m => !m.skip);
   const done = targets.filter(m => results[B.meters.indexOf(m)]).length;
@@ -355,9 +416,10 @@ function renderList() {
   $('l-bar').style.width = (targets.length ? done / targets.length * 100 : 0) + '%';
   $('l-meters').innerHTML = B.meters.map((m, i) => {
     const r = results[i], lh = lastHist(m);
+    const head = m.sec && (i === 0 || B.meters[i - 1].sec !== m.sec) ? `<div style="font-size:13px;font-weight:700;color:var(--blue-text);margin:14px 0 6px;">■ ${esc(m.sec)}（${B.meters.filter(x => x.sec === m.sec && !x.skip).length}か所）</div>` : '';
     if (m.skip) return `<div class="m-row skip"><div class="grow"><div class="nm">${esc(m.name)}</div><div class="meta">検針表でも空欄のため対象外</div></div><span class="tag tag-none">対象外</span></div>`;
-    return `<div class="m-row ${r ? 'done' : ''}" onclick="openMeter(${i})">
-      <div class="grow"><div class="nm">${esc(m.name)}</div><div class="meta">前回 ${lh ? lh[2] + '（' + lh[0] + '）' : '-'}・${esc(m.pipe)}</div></div>
+    return head + `<div class="m-row ${r ? 'done' : ''}" onclick="openMeter(${i})">
+      <div class="grow"><div class="nm">${esc(m.name)}</div><div class="meta">前回 ${lh ? lh[2] + '（' + lh[0] + '）' : '-'}${m.pipe ? '・' + esc(m.pipe) : ''}</div></div>
       ${r ? `<div><div class="val">${esc(r.reading)}</div><div class="meta" style="text-align:right">使用量 ${r.usage == null ? '-' : r.usage}</div></div>` : ''}
       <span class="tag ${r ? (r.flag ? 'tag-warn' : 'tag-success') : 'tag-none'}">${r ? (r.flag ? '要確認' : '完了') : '未'}</span></div>`;
   }).join('');
@@ -377,7 +439,7 @@ function openMeter(i) {
   if (r) { restorePhotos(r); }
   $('m-title').textContent = m.name;
   const lh = lastHist(m);
-  $('m-prev').innerHTML = `<b>前回の指針 ${lh ? lh[2] : '-'}</b>（${lh ? lh[0] : '-'}）・配管径 ${esc(m.pipe)}<br>最近の使用量: ${m.hist.map(h => h[1]).join(' → ') || '-'}`;
+  $('m-prev').innerHTML = `<b>前回の指針 ${lh ? lh[2] : '-'}</b>（${lh ? lh[0] : '-'}）${m.pipe ? '・配管径 ' + esc(m.pipe) : ''}<br>最近の使用量: ${m.hist.map(h => h[1]).filter(x => x != null).join(' → ') || '-'}`;
   $('m-val').value = r ? r.reading : ''; $('m-val').classList.remove('warn');
   $('m-memo').value = r ? (r.memo || '') : '';
   $('m-msg').innerHTML = '';
@@ -425,6 +487,7 @@ async function setPhoto(kind, file) {
 
 // ---------- AI読み取り ----------
 const DIAL_PROMPT = '水道メーターの数字窓の写真です。窓に並ぶ黒い数字（単位は㎥の整数部分）を、左から順に読み取ってください。\n・赤い数字や、赤い針の小さな丸い目盛り（0.1㎥以下の桁）は含めないでください。\n・窓の下に半分だけ見える次の数字の段は無視してください。\n・製造番号、バーコード、シールの数字は読まないでください。\n・数字のみを返し、他の文字は一切書かないでください。\n・読み取れない場合は「不明」とだけ返してください。';
+const ELEC_PROMPT = '電力量計（電気メーター）の数字窓の写真です。窓に並ぶ積算電力量（kWh）の数字を、左から順に読み取ってください。\n・赤い数字や、赤い枠の桁（0.1kWh以下の小数部分）は含めないでください。\n・窓の下に半分だけ見える次の数字の段は無視してください。\n・製造番号、バーコード、シールの数字、回転円盤の目盛りは読まないでください。\n・数字のみを返し、他の文字は一切書かないでください。\n・読み取れない場合は「不明」とだけ返してください。';
 async function askClaude(blob, prompt) {
   const apiKey = getApiKey();
   if (!apiKey) throw new Error('APIキーが未設定です');
@@ -452,7 +515,7 @@ async function runOCR() {
   if (!getApiKey()) { showApiScreen(); return; }
   const token = ++ocrToken; ocrRunning = true; setReading(true); $('m-msg').innerHTML = '';
   let val = '', err = '';
-  try { val = parseDial(await askClaude(photos.dial.blob, DIAL_PROMPT)); } catch(e) { err = e.message || ''; }
+  try { val = parseDial(await askClaude(photos.dial.blob, B.meters[cur].sec === '電気' ? ELEC_PROMPT : DIAL_PROMPT)); } catch(e) { err = e.message || ''; }
   if (token !== ocrToken) return;
   ocrRunning = false; setReading(false);
   if (val) { $('m-val').value = val; $('m-val').classList.remove('warn'); }
@@ -465,11 +528,12 @@ function judge(m, val) {
   const lh = lastHist(m), prev = lh ? lh[2] : null;
   if (val === '' || isNaN(Number(val))) return null;
   const n = Number(val), usage = prev == null ? null : n - prev;
-  const maxU = Math.max(0, ...m.hist.map(h => h[1]));
-  const thr = Math.max(5, maxU * 3);
+  const us = m.hist.map(h => h[1]).filter(x => x != null);
+  const maxU = us.length ? Math.max(0, ...us) : null;
+  const thr = maxU == null ? Infinity : Math.max(5, maxU * 3);
   const warns = [];
   if (usage != null && usage < 0) warns.push('前回の指針より小さい値です。読み間違いか、メーター交換の可能性があります。');
-  else if (usage != null && usage > thr) warns.push(`使用量が ${usage} ㎥で、いつもより大きく増えています（最近の最大 ${maxU} ㎥）。`);
+  else if (usage != null && usage > thr) warns.push(`使用量が ${usage} ${m.unit || '㎥'}で、いつもより大きく増えています（最近の最大 ${maxU} ${m.unit || '㎥'}）。`);
   return { n, prev, usage, warns };
 }
 function updateCalc() {
@@ -478,7 +542,7 @@ function updateCalc() {
   msg.querySelectorAll('.js').forEach(e => e.remove());
   if (!j) { box.style.display = 'none'; return; }
   box.style.display = 'block';
-  box.innerHTML = `前回 ${j.prev == null ? '-' : j.prev} → 今回 <b>${j.n}</b>　使用量 <b>${j.usage == null ? '-' : j.usage} ㎥</b>`;
+  box.innerHTML = `前回 ${j.prev == null ? '-' : j.prev} → 今回 <b>${j.n}</b>　使用量 <b>${j.usage == null ? '-' : j.usage} ${m.unit || '㎥'}</b>`;
   j.warns.forEach(w => msg.insertAdjacentHTML('beforeend', `<div class="msg warn js">⚠ ${esc(w)}</div>`));
 }
 $('m-val').addEventListener('input', () => { $('m-val').classList.remove('warn'); updateCalc(); });
@@ -573,6 +637,9 @@ async function buildXlsx() {
   }
   const ps = doc.getElementsByTagName('pageSetup')[0]; if (ps) { ps.setAttribute('fitToWidth', '1'); ps.setAttribute('fitToHeight', '0'); }
   zip.file(T.sheetPath, new XMLSerializer().serializeToString(doc));
+  return finalizeZip(zip);
+}
+async function finalizeZip(zip) {
   // 計算チェーンは外し、開いたときに再計算させる
   zip.remove('xl/calcChain.xml');
   const ct = zip.file('[Content_Types].xml'); if (ct) zip.file('[Content_Types].xml', (await ct.async('string')).replace(/<Override[^>]*calcChain[^>]*\/>/, ''));
@@ -580,15 +647,76 @@ async function buildXlsx() {
   const wb = zip.file('xl/workbook.xml'); if (wb) zip.file('xl/workbook.xml', (await wb.async('string')).replace(/<calcPr([^>]*)\/>/, (a, x) => `<calcPr${x.replace(/\s+fullCalcOnLoad="[^"]*"/g, '')} fullCalcOnLoad="1"/>`));
   return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', compression: 'DEFLATE' });
 }
+
+// テナント一覧型：今月分の欄（電灯G・冷暖房K・水道F など）に数字を書き込む
+function sheetApi(doc) {
+  const rows = {}; Array.from(doc.getElementsByTagName('row')).forEach(r => { rows[r.getAttribute('r')] = r; });
+  const colOf = ref => colNum(ref.match(/[A-Z]+/)[0]), rowNo = ref => ref.match(/\d+/)[0];
+  const find = ref => { const r = rows[rowNo(ref)]; return r ? Array.from(r.getElementsByTagName('c')).find(c => c.getAttribute('r') === ref) : null; };
+  const ensure = (ref, styleRef) => {
+    let c = find(ref); if (c) return c;
+    const r = rows[rowNo(ref)]; if (!r) return null;
+    c = doc.createElementNS(NS, 'c'); c.setAttribute('r', ref);
+    const sc = styleRef && find(styleRef); if (sc && sc.getAttribute('s')) c.setAttribute('s', sc.getAttribute('s'));
+    const after = Array.from(r.getElementsByTagName('c')).find(x => colOf(x.getAttribute('r')) > colOf(ref));
+    r.insertBefore(c, after || null); return c;
+  };
+  const clear = c => { c.removeAttribute('t'); Array.from(c.childNodes).forEach(x => c.removeChild(x)); };
+  const setNum = (ref, n, sref) => { const c = ensure(ref, sref); if (!c) return; clear(c); const v = doc.createElementNS(NS, 'v'); v.textContent = String(n); c.appendChild(v); };
+  const setStr = (ref, s, sref) => { const c = ensure(ref, sref); if (!c) return; clear(c); c.setAttribute('t', 'inlineStr'); const is = doc.createElementNS(NS, 'is'), t = doc.createElementNS(NS, 't'); t.textContent = s; is.appendChild(t); c.appendChild(is); };
+  const num = ref => { const c = find(ref); if (!c) return 0; const t = c.getAttribute('t'); if (t === 's' || t === 'str' || t === 'inlineStr' || t === 'e') return 0; const v = c.getElementsByTagName('v')[0]; const n = v ? Number(v.textContent) : 0; return isNaN(n) ? 0 : n; };
+  return { rows, find, setNum, setStr, num, colOf, rowNo };
+}
+// 数式のキャッシュ値（開いただけで見える数字）を、単純な式だけ計算し直す
+function recalcSimple(doc, api) {
+  const shared = {};
+  const cs = Array.from(doc.getElementsByTagName('c'));
+  cs.forEach(c => { const f = c.getElementsByTagName('f')[0]; if (f && f.getAttribute('t') === 'shared' && f.textContent) shared[f.getAttribute('si')] = { text: f.textContent, ref: c.getAttribute('r') }; });
+  const shift = (text, dr, dc) => text.replace(/(\$?)([A-Z]+)(\$?)(\d+)/g, (m, d1, col, d2, row) => (d1 ? col : colLet(colNum(col) + dc)) + (d2 ? row : String(Number(row) + dr)));
+  cs.forEach(c => {
+    const f = c.getElementsByTagName('f')[0]; if (!f) return;
+    let text = f.textContent;
+    if (!text && f.getAttribute('t') === 'shared') {
+      const m = shared[f.getAttribute('si')]; if (!m) return;
+      const ref = c.getAttribute('r');
+      text = shift(m.text, Number(api.rowNo(ref)) - Number(api.rowNo(m.ref)), api.colOf(ref) - api.colOf(m.ref));
+    }
+    let val = null, m;
+    if ((m = text.match(/^([A-Z]+\d+)([-+])([A-Z]+\d+)$/))) val = m[2] === '-' ? api.num(m[1]) - api.num(m[3]) : api.num(m[1]) + api.num(m[3]);
+    else if ((m = text.match(/^SUM\(([A-Z]+)(\d+):([A-Z]+)(\d+)\)$/))) { val = 0; for (let r = +m[2]; r <= +m[4]; r++) for (let q = colNum(m[1]); q <= colNum(m[3]); q++) val += api.num(colLet(q) + r); }
+    if (val === null) return;
+    let v = c.getElementsByTagName('v')[0]; if (!v) { v = doc.createElementNS(NS, 'v'); c.appendChild(v); }
+    c.removeAttribute('t'); v.textContent = String(val);
+  });
+}
+async function buildTenantXlsx() {
+  const T = B.tenant, zip = await JSZip.loadAsync(B.buf);
+  const iso = $('o-date').value || localDate(), [y, mo, d] = iso.split('-').map(Number);
+  const label = `${y}.${mo}.${d}`, serial = Math.round(Date.UTC(y, mo - 1, d) / 86400000) + 25569;
+  const parse = async p => new DOMParser().parseFromString(await zip.file(p).async('string'), 'application/xml');
+  const ed = await parse(T.elec), wd = await parse(T.water), kd = await parse(T.kenshin);
+  const ea = sheetApi(ed), wa = sheetApi(wd), ka = sheetApi(kd);
+  B.meters.forEach((m, i) => {
+    const r = results[i]; if (!r) return;
+    (m.sec === '電気' ? ea : wa).setNum(m.curRef, Number(r.reading), m.prevRef);
+  });
+  ea.setStr('G4', label, 'G4'); ea.setStr('K4', label, 'K4'); wa.setStr('H3', label, 'H3');
+  ka.setNum('O1', serial, 'O1');
+  recalcSimple(ed, ea); recalcSimple(wd, wa);
+  zip.file(T.elec, new XMLSerializer().serializeToString(ed));
+  zip.file(T.water, new XMLSerializer().serializeToString(wd));
+  zip.file(T.kenshin, new XMLSerializer().serializeToString(kd));
+  return finalizeZip(zip);
+}
 async function exportXlsx() {
   if (typeof JSZip === 'undefined') { alert('ZIP機能の読み込みに失敗しました。通信状況を確認して再読み込みしてください。'); return; }
-  downloadBlob(await buildXlsx(), `検針表_${safeName(B.name)}_${dotDate($('o-date').value || localDate())}.xlsx`);
+  downloadBlob(await (B.tenant ? buildTenantXlsx() : buildXlsx()), `検針表_${safeName(B.name)}_${dotDate($('o-date').value || localDate())}.xlsx`);
 }
 async function exportAll() {
   if (typeof JSZip === 'undefined') { alert('ZIP機能の読み込みに失敗しました。通信状況を確認して再読み込みしてください。'); return; }
   const date = dotDate($('o-date').value || localDate());
   const folder = B.folderName(date), zip = new JSZip();
-  zip.file('検針表.xlsx', await buildXlsx());
+  zip.file('検針表.xlsx', await (B.tenant ? buildTenantXlsx() : buildXlsx()));
   let n = 0;
   B.meters.forEach((m, i) => {
     const r = results[i]; if (!r) return;
