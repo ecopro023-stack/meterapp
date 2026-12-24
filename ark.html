@@ -368,7 +368,8 @@ async function parseTenantBook(zip, wb, rels, fileName, buf) {
     [['F', 'G', '電灯'], ['J', 'K', '冷暖房']].forEach(([pc, cc, label]) => {
       const prev = e.cells[pc + r]; if (typeof prev !== 'number') return;
       if (typeof e.cells[cc + r] === 'number') filled++;
-      meters.push({ sec: '電気', unit: 'kWh', name: `${id} ${String(c).replace(/[\s\u3000]+/g, ' ')}（${label}）`.trim(), short: safeName(`電気${id}${c}${label}`), pipe: '', row: r, sheet: e.path, prevRef: pc + r, curRef: cc + r, skip: false,
+      const curVal = typeof e.cells[cc + r] === 'number' ? e.cells[cc + r] : null;
+      meters.push({ sec: '電気', unit: 'kWh', curVal, curLabel: String(e.cells[cc + '4'] || '今月分'), name: `${id} ${String(c).replace(/[\s\u3000]+/g, ' ')}（${label}）`.trim(), short: safeName(`電気${id}${c}${label}`), pipe: '', row: r, sheet: e.path, prevRef: pc + r, curRef: cc + r, skip: false,
         hist: [[String(e.cells[pc + '4'] || '前回'), null, prev]] });
     });
   }
@@ -380,13 +381,16 @@ async function parseTenantBook(zip, wb, rels, fileName, buf) {
     const prev = w.cells['D' + r]; if (typeof prev !== 'number') continue;
     if (typeof w.cells['F' + r] === 'number') filled++;
     seq++;
-    meters.push({ sec: '水道', unit: '㎥', name: `${seq}. ${String(b).replace(/[\s\u3000]+/g, ' ')}${fl ? '（' + fl + '）' : ''}（水道）`, short: safeName(`水道${seq}${b}`), pipe: '', row: r, sheet: w.path, prevRef: 'D' + r, curRef: 'F' + r, skip: false,
+    meters.push({ sec: '水道', unit: '㎥', curVal: typeof w.cells['F' + r] === 'number' ? w.cells['F' + r] : null, curLabel: '今月分', name: `${seq}. ${String(b).replace(/[\s\u3000]+/g, ' ')}${fl ? '（' + fl + '）' : ''}（水道）`, short: safeName(`水道${seq}${b}`), pipe: '', row: r, sheet: w.path, prevRef: 'D' + r, curRef: 'F' + r, skip: false,
       hist: [['前回', null, prev]] });
   }
   if (!meters.length) throw new Error('メーターの行が見つかりませんでした。');
+  // 「今月分」の欄がほぼ埋まっている検針表（前月分に移していないもの）は、今月分を前回として扱い、出力時に自動で前月分へ移す
+  const roll = filled >= Math.max(1, meters.length * 0.5);
+  if (roll) meters.forEach(m => { if (m.curVal != null) m.hist = [[m.curLabel, null, m.curVal]]; });
   const bname = String(k.cells['A3'] || '').split(/[\s\u3000]+/).filter(Boolean)[0] || fileName.replace(/\.xlsx$/i, '');
-  return { name: bname, kind: '電気・水道', address: '', schedule: '', note: '', key: '', meters, buf, filled,
-    tenant: { elec: e.path, water: w.path, kenshin: k.path },
+  return { name: bname, kind: '電気・水道', address: '', schedule: '', note: '', key: '', meters, buf, roll, filled: roll ? 0 : filled,
+    tenant: { elec: e.path, water: w.path, kenshin: k.path, oldG4: String(e.cells['G4'] || ''), oldK4: String(e.cells['K4'] || '') },
     folderName: d => `${safeName(bname)}${d}検針` };
 }
 $('xlsxIn').addEventListener('change', async e => {
@@ -408,6 +412,7 @@ function renderList() {
   $('l-title').textContent = `${B.name}（${B.kind}）`;
   $('l-info').innerHTML =
     (B.schedule || B.note ? `<div class="info-box"><b>検針日</b> ${esc(B.schedule)}<br><b>備考</b> ${esc(B.note)}</div>` : '') +
+    (B.roll ? `<div class="msg ok">✔ 前回分（${esc(B.tenant.oldG4 || '前月')}）が入った検針表を読み込みました。その数字を「前回」として使い、出力すると前月分へ移した検針表になります。</div>` : '') +
     (B.filled ? `<div class="msg warn">⚠ 検針表の「今月分」の欄に、すでに数字が入っているメーターが ${B.filled} か所あります。前月分に移した検針表かを確認してください（出力すると上書きされます）。</div>` : '') +
     (B.key ? `<div class="info-box key">🔑 ${esc(B.key)}</div>` : '');
   const targets = B.meters.filter(m => !m.skip);
@@ -663,9 +668,10 @@ function sheetApi(doc) {
   };
   const clear = c => { c.removeAttribute('t'); Array.from(c.childNodes).forEach(x => c.removeChild(x)); };
   const setNum = (ref, n, sref) => { const c = ensure(ref, sref); if (!c) return; clear(c); const v = doc.createElementNS(NS, 'v'); v.textContent = String(n); c.appendChild(v); };
+  const clearVal = ref => { const c = find(ref); if (c) clear(c); };
   const setStr = (ref, s, sref) => { const c = ensure(ref, sref); if (!c) return; clear(c); c.setAttribute('t', 'inlineStr'); const is = doc.createElementNS(NS, 'is'), t = doc.createElementNS(NS, 't'); t.textContent = s; is.appendChild(t); c.appendChild(is); };
   const num = ref => { const c = find(ref); if (!c) return 0; const t = c.getAttribute('t'); if (t === 's' || t === 'str' || t === 'inlineStr' || t === 'e') return 0; const v = c.getElementsByTagName('v')[0]; const n = v ? Number(v.textContent) : 0; return isNaN(n) ? 0 : n; };
-  return { rows, find, setNum, setStr, num, colOf, rowNo };
+  return { rows, find, setNum, setStr, clearVal, num, colOf, rowNo };
 }
 // 数式のキャッシュ値（開いただけで見える数字）を、単純な式だけ計算し直す
 function recalcSimple(doc, api) {
@@ -696,6 +702,10 @@ async function buildTenantXlsx() {
   const parse = async p => new DOMParser().parseFromString(await zip.file(p).async('string'), 'application/xml');
   const ed = await parse(T.elec), wd = await parse(T.water), kd = await parse(T.kenshin);
   const ea = sheetApi(ed), wa = sheetApi(wd), ka = sheetApi(kd);
+  if (B.roll) {
+    B.meters.forEach(m => { const api = m.sec === '電気' ? ea : wa; if (m.curVal != null) { api.setNum(m.prevRef, m.curVal, m.prevRef); api.clearVal(m.curRef); } });
+    if (T.oldG4) ea.setStr('F4', T.oldG4, 'F4'); if (T.oldK4) ea.setStr('J4', T.oldK4, 'J4');
+  }
   B.meters.forEach((m, i) => {
     const r = results[i]; if (!r) return;
     (m.sec === '電気' ? ea : wa).setNum(m.curRef, Number(r.reading), m.prevRef);
